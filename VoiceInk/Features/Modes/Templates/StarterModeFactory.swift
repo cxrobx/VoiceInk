@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 enum StarterModeFactory {
-    static let defaultTranscriptionModelName = "parakeet-tdt-0.6b-v3"
+    static let defaultTranscriptionModelName = "parakeet-unified-0.6b"  // LOCAL: fork default (upstream: parakeet-tdt-0.6b-v3)
 
     static func install(
         kinds: [StarterModeKind],
