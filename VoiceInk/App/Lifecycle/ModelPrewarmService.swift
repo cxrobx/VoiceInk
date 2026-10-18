@@ -90,6 +90,14 @@ final class ModelPrewarmService: ObservableObject {
         } catch {
             logger.error("❌ Prewarm failed: \(error, privacy: .public)")
         }
+
+        // Local patch: realtime Parakeet Unified dictates through its own streaming manager, which
+        // the batch prewarm above never touches. Load and exercise the shared one too.
+        if transcriptionConfiguration.isRealtimeEnabled,
+            FluidAudioModelManager.isParakeetUnifiedModel(named: currentModel.name)
+        {
+            await ParakeetUnifiedStreamingManagerCache.shared.warm()
+        }
     }
 
     // MARK: - Validation
