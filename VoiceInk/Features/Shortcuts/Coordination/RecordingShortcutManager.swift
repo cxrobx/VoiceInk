@@ -319,16 +319,6 @@ final class RecordingShortcutModeHandler {
     private let shortcutPressCooldown: TimeInterval = 0.5
     private let hybridPressThreshold: TimeInterval = 0.5
     private let doubleTapThreshold: TimeInterval = 0.7
-    /// Local patch: push-to-talk keeps recording this long after the key is released, so the
-    /// syllable still being spoken as the key lifts is captured (and the streaming model gets
-    /// real audio after the last word to decode it against). Override with the
-    /// `pushToTalkReleaseTailMs` default.
-    private var releaseTailNanoseconds: UInt64 {
-        let ms = UserDefaults.standard.object(forKey: "pushToTalkReleaseTailMs") as? Int ?? 600
-        return UInt64(max(0, ms)) * 1_000_000
-    }
-    /// Bumped on every press so a pending release-tail stop from an earlier press is dropped.
-    private var releaseTailGeneration = 0
 
     init(
         canHandleShortcutAction: @escaping @MainActor () -> Bool,
@@ -405,7 +395,6 @@ final class RecordingShortcutModeHandler {
             return
         }
         isShortcutPressed = true
-        releaseTailGeneration += 1
         activeRecordingShortcutAction = action
         activeShortcutIsDoubleTap = mode == .doubleTap
         activeShortcutCanCancelAccidentalStart = mode != .doubleTap && canCurrentShortcutPressCancelAccidentalStart
@@ -458,16 +447,14 @@ final class RecordingShortcutModeHandler {
         case .pushToTalk:
             if isRecorderVisible() {
                 guard canHandleShortcutAction() else { return }
-                shortcutPressStartTime = nil
-                await stopAfterReleaseTail(modeId: modeId)
+                await toggleRecorderPanel(modeId)
             }
 
         case .hybrid:
             let pressDuration = shortcutPressStartTime.map { eventTime - $0 } ?? 0
             if pressDuration >= hybridPressThreshold && recordingState() == .recording {
                 guard canHandleShortcutAction() else { return }
-                shortcutPressStartTime = nil
-                await stopAfterReleaseTail(modeId: modeId)
+                await toggleRecorderPanel(modeId)
             } else {
                 isHandsFreeRecording = true
             }
@@ -492,16 +479,6 @@ final class RecordingShortcutModeHandler {
         }
 
         shortcutPressStartTime = nil
-    }
-
-    /// Waits out the release tail, then stops unless a new press, a cancel or a stop got there first.
-    private func stopAfterReleaseTail(modeId: UUID?) async {
-        let generation = releaseTailGeneration
-        try? await Task.sleep(nanoseconds: releaseTailNanoseconds)
-        guard generation == releaseTailGeneration, !isShortcutPressed,
-            isRecorderVisible(), canHandleShortcutAction()
-        else { return }
-        await toggleRecorderPanel(modeId)
     }
 
     func handleInterruption(action: ShortcutAction) async {
