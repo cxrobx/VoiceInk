@@ -43,7 +43,7 @@ final class MiniRecorderPanel: NSPanel {
         let visibleFrame = screen.visibleFrame
         let centerX = visibleFrame.midX
         let xPosition = centerX - (width / 2)
-        let yPosition = visibleFrame.minY + padding
+        let yPosition = DockStrip.bottom(of: screen) + padding
 
         return NSRect(
             x: xPosition,
@@ -71,5 +71,46 @@ final class MiniRecorderPanel: NSPanel {
 
     deinit {
         logger.debug("Mini panel deallocated")
+    }
+}
+
+/// Where the Dock's reserved strip ends at the bottom of a screen, read live from the window
+/// server (local patch).
+///
+/// `NSScreen.visibleFrame` is cached per process and only refreshed when the real Dock
+/// announces a change. A Dock replacement such as Frosty reserves its strip with the same
+/// window-server call but cannot make that announcement, so a long-running app keeps placing
+/// the recorder for wherever the strip used to be: under the bar, or on the wrong display.
+/// Asking the window server each time gives the strip as it is now.
+enum DockStrip {
+    private typealias MainConnection = @convention(c) () -> Int32
+    private typealias GetDockRect = @convention(c) (Int32, UnsafeMutablePointer<CGRect>,
+                                                    UnsafeMutablePointer<Int32>, UnsafeMutablePointer<Int32>) -> Int32
+
+    private static let skyLight: (main: MainConnection, get: GetDockRect)? = {
+        guard let handle = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_NOW),
+              let main = dlsym(handle, "SLSMainConnectionID"),
+              let get = dlsym(handle, "SLSGetDockRectWithOrientation") else { return nil }
+        return (unsafeBitCast(main, to: MainConnection.self), unsafeBitCast(get, to: GetDockRect.self))
+    }()
+
+    /// Orientation the window server reports for a strip along the bottom edge.
+    private static let bottomEdge: Int32 = 2
+
+    /// The lowest y (AppKit coordinates) the recorder may use on `screen`: the top of a bottom
+    /// strip on that screen, the screen's bottom edge when the strip is elsewhere or empty, and
+    /// `visibleFrame.minY` whenever the window server cannot be asked or the Dock is on a side.
+    static func bottom(of screen: NSScreen) -> CGFloat {
+        guard let sky = skyLight, let primary = NSScreen.screens.first else { return screen.visibleFrame.minY }
+        var rect = CGRect.zero, reason: Int32 = 0, orientation: Int32 = 0
+        guard sky.get(sky.main(), &rect, &reason, &orientation) == 0, orientation == bottomEdge else {
+            return screen.visibleFrame.minY
+        }
+        // Window-server rects are measured down from the top of the primary display.
+        let stripTop = primary.frame.maxY - rect.minY
+        let onThisScreen = rect.height > 0
+            && rect.midX >= screen.frame.minX && rect.midX < screen.frame.maxX
+            && stripTop > screen.frame.minY && stripTop <= screen.frame.maxY
+        return onThisScreen ? stripTop : screen.frame.minY
     }
 }
