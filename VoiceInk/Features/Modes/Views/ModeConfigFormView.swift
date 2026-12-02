@@ -212,8 +212,11 @@ struct ModeConfigFormView: View {
                             }
                         }
                     } label: {
+                        // Resolves removed models to their replacement.
                         Text(
-                            availableModels.first { $0.selectionKey == draft.selectedTranscriptionModelName }?.displayName
+                            selectedTranscriptionModel
+                                .flatMap { model in availableModels.first { $0.selectionKey == model.selectionKey } }
+                                .map(\.displayName)
                                 ?? String(localized: "Unavailable")
                         )
                             .lineLimit(1)
@@ -234,6 +237,8 @@ struct ModeConfigFormView: View {
 
             languagePicker
 
+            zoomTextPolishingRow
+
             ExpandableSettingsRow(
                 title: "Transcription Formatting",
                 isExpanded: $draft.isTranscriptionFormattingExpanded
@@ -253,10 +258,37 @@ struct ModeConfigFormView: View {
         Button {
             draft.selectedTranscriptionModelName = model.selectionKey
         } label: {
-            if draft.selectedTranscriptionModelName == model.selectionKey {
+            if selectedTranscriptionModel?.selectionKey == model.selectionKey {
                 Label(model.displayName, systemImage: "checkmark")
             } else {
                 Text(model.displayName)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var zoomTextPolishingRow: some View {
+        if let model = selectedTranscriptionModel,
+            ["zoom-scribe-en", "zoom-scribe-en-pro"].contains(model.name)
+        {
+            let isEnglish = effectiveLanguage(for: model) == "en"
+            let polishingBinding = Binding<Bool>(
+                get: { draft.zoomTextPolishingEnabled && isEnglish },
+                set: { draft.zoomTextPolishingEnabled = $0 }
+            )
+
+            Toggle("Zoom Polishing", isOn: polishingBinding)
+                .toggleStyle(.switch)
+                .disabled(!isEnglish)
+
+            Text("Zoom's built-in polishing for Zoom Scribe transcripts, provided by Zoom AI Services. Add-on feature: Zoom may charge extra. See zoom.ai for details. English only.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            if !isEnglish {
+                Text("Requires English. Set Language to English to use Zoom Polishing.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -572,7 +604,7 @@ struct ModeConfigFormView: View {
             Toggle(isOn: $draft.useScreenCapture) {
                 HStack(spacing: 4) {
                     Text("Screen")
-                    InfoTip("Use captured on-screen text as context for this mode.")
+                    InfoTip("Use text recognized from the active window as context for this mode.")
                 }
             }
         }
@@ -620,6 +652,21 @@ struct ModeConfigFormView: View {
                     HStack(spacing: 6) {
                         Text("Set as default")
                         InfoTip("Default mode is used when no specific app or website matches are found.")
+                    }
+                }
+            }
+
+            if draft.outputMode == .paste {
+                Picker(selection: $draft.autoSendKey) {
+                    ForEach(FinishAndSendKey.allCases, id: \.self) { key in
+                        Text(key.displayName).tag(key)
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("Auto Send")
+                        InfoTip(
+                            "Automatically presses a key combination after pasting text. Useful for chat applications or forms that use different send shortcuts."
+                        )
                     }
                 }
             }

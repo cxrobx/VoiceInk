@@ -173,20 +173,29 @@ struct ConfigurationRow: View {
 
     private var selectedLanguage: String? {
         if let langCode = config.selectedLanguage {
-            if langCode == "auto" { return String(localized: "Auto") }
-            if langCode == "en" { return String(localized: "English") }
-
+            var code = langCode
+            var resolvedModel: (any TranscriptionModel)?
             if let modelName = config.selectedTranscriptionModelName,
                 let model = TranscriptionModelRegistry.model(
                     forSelectionKey: modelName,
                     in: transcriptionModelManager.allAvailableModels
-                ),
+                )
+            {
+                resolvedModel = model
+                code = TranscriptionLanguageSupport.validLanguageOrFallback(
+                    langCode, for: model, realtimeEnabled: config.isRealtimeTranscriptionEnabled)
+            }
+
+            if code == "auto" { return String(localized: "Auto") }
+            if code == "en" { return String(localized: "English") }
+
+            if let model = resolvedModel,
                 let langName = TranscriptionLanguageSupport.languages(
-                    for: model, realtimeEnabled: config.isRealtimeTranscriptionEnabled)[langCode]
+                    for: model, realtimeEnabled: config.isRealtimeTranscriptionEnabled)[code]
             {
                 return langName
             }
-            return langCode.uppercased()
+            return code.uppercased()
         }
         return "Default"
     }
@@ -423,6 +432,24 @@ struct ConfigurationRow: View {
                     )
                 }
 
+                if config.outputMode == .paste && config.autoSendKey.isEnabled {
+                    HStack(spacing: 4) {
+                        Image(systemName: "keyboard")
+                            .font(.system(size: 10))
+                        Text(config.autoSendKey.displayName)
+                            .font(.caption)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(
+                        Capsule()
+                            .fill(AppTheme.Surface.control)
+                    )
+                    .overlay(
+                        Capsule()
+                            .stroke(AppTheme.Border.control, lineWidth: 0.5)
+                    )
+                }
                 if config.isAIEnhancementEnabled {
                     HStack(spacing: 4) {
                         Image(systemName: "sparkles")
