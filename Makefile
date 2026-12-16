@@ -53,8 +53,17 @@ build: setup
 # Build locally with stable Apple Development signing when available.
 local: check setup
 	@echo "Building VoiceInk for local use (no Apple Developer certificate required)..."
-	@rm -rf "$(LOCAL_DERIVED_DATA)"
-	@SIGNING_IDENTITY="$(LOCAL_CODESIGN_IDENTITY)"; \
+	@# A linked build directory may live on a removable drive. Keep the link and package cache.
+	@set -e; \
+	if [ -L "$(LOCAL_DERIVED_DATA)" ]; then \
+		[ -d "$(LOCAL_DERIVED_DATA)" ] && [ -w "$(LOCAL_DERIVED_DATA)" ] || \
+			{ echo "Build storage unavailable: $(LOCAL_DERIVED_DATA)" >&2; exit 1; }; \
+		set -- clean build; \
+	else \
+		rm -rf "$(LOCAL_DERIVED_DATA)"; \
+		set -- build; \
+	fi; \
+	SIGNING_IDENTITY="$(LOCAL_CODESIGN_IDENTITY)"; \
 	if [ -z "$$SIGNING_IDENTITY" ]; then \
 		SIGNING_IDENTITIES=$$(security find-identity -v -p codesigning 2>/dev/null | awk '/"Apple Development: / { print $$2 }'); \
 		SIGNING_IDENTITY_COUNT=$$(printf '%s\n' "$$SIGNING_IDENTITIES" | awk 'NF { count++ } END { print count + 0 }'); \
@@ -83,7 +92,7 @@ local: check setup
 		SWIFT_ACTIVE_COMPILATION_CONDITIONS='$$(inherited) LOCAL_BUILD' \
 		-skipPackagePluginValidation \
 		-skipMacroValidation \
-		build
+		"$$@"
 	@APP_PATH="$(LOCAL_DERIVED_DATA)/Build/Products/Release/VoiceInk.app" && \
 	if [ -d "$$APP_PATH" ]; then \
 		echo "Copying VoiceInk.app to ~/Downloads..."; \
